@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "background": {
+    "service_worker": "background.js"
+  },
+  "description": "Switch Direction in edits, useful for mixed RTL and LTR texts.",
+  "icons": {
+    "128": "icon_128.png",
+    "48": "icon_48.png",
+    "16": "icon_16.png"
+  },
+  "name": "Switch Direction",
+  "options_page": "options.html",
+  "permissions": [ "contextMenus", "scripting", "storage" ],
+  "host_permissions": [ "<all_urls>" ],
+  "default_locale": "en",
+  "version": "0.6"
+}
