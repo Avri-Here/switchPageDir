@@ -11,8 +11,23 @@
   },
   "name": "Switch Direction",
   "options_page": "options.html",
-  "permissions": [ "contextMenus", "scripting", "storage" ],
-  "host_permissions": [ "<all_urls>" ],
+  "permissions": [
+    "contextMenus",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
   "default_locale": "en",
-  "version": "0.6"
+  "version": "0.7",
+  "commands": {
+    "switchDirection": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+X",
+        "mac": "Command+Shift+X"
+      },
+      "description": "Switch direction in the focused edit"
+    }
+  }
 }

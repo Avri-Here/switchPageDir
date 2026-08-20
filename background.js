@@ -1,171 +1,90 @@
 /*jslint indent: 2*/
 /*global chrome*/
-(async () => {
-  'use strict';
-  const loadOption = async (optionName) => {
-    const result = await chrome.storage.local.get(optionName);
-    return result[optionName] === 'true';
-  };
+'use strict';
 
-  const saveOption = async (optionName, value) => {
-    await chrome.storage.local.set({ [optionName]: value.toString() });
-  };
+const isEnabled = async (name) => (await chrome.storage.local.get(name))[name] === 'true';
 
-  if (!(await loadOption('isInitialized'))) {
-    await saveOption('isInitialized', true);
-    await saveOption('simpleSwitch', true);
-    await saveOption('pageSwitch', false);
-    await saveOption('ctrlShiftXSwitch', false);
+// Injected into the page: chrome.scripting serializes the source, so this must
+// not reference anything outside itself.
+const switchDirection = (wholePage) => {
+  let element = wholePage ? document.body : document.activeElement;
+  if (!wholePage) {
+    const elementType = element.nodeName.toLowerCase();
+    if (elementType === 'iframe') {
+      return;
+    }
+    if (element.isContentEditable) {
+      const node = document.getSelection().anchorNode;
+      element = (node.nodeType === 3 ? node.parentNode : node);
+    } else if (elementType !== 'input' && elementType !== 'textarea') {
+      return;
+    }
   }
+  const current = window.getComputedStyle(element, null).getPropertyValue('direction');
+  element.removeAttribute('dir');
+  element.style.setProperty('direction', current === 'rtl' ? 'ltr' : 'rtl', 'important');
+};
 
-  const pageSwitchEnabled = await loadOption('pageSwitch');
-  const simpleSwitchEnabled = await loadOption('simpleSwitch');
-  const ctrlShiftXSwitchEnabled = await loadOption('ctrlShiftXSwitch');
+const inject = (tabId, wholePage) => chrome.scripting.executeScript({
+  target: { tabId, allFrames: true },
+  func: switchDirection,
+  args: [wholePage]
+});
 
-  const removeAllContextMenus = async () => await new Promise((resolve) => {
-    chrome.contextMenus.removeAll(() => {
-      // ignore "no such item" / other non-fatal startup races
-      resolve();
-    });
-  });
+// Serialized: onInstalled and storage.onChanged can both trigger a rebuild, and
+// an interleaved create() after removeAll() throws "duplicate id".
+let menuQueue = Promise.resolve();
+const buildMenus = () => {
+  menuQueue = menuQueue.then(rebuildMenus, rebuildMenus);
+  return menuQueue;
+};
 
-  const createContextMenu = async (createProperties) => await new Promise((resolve) => {
-    chrome.contextMenus.create(createProperties, () => {
-      // ignore duplicates / transient errors; menu is non-critical
-      resolve();
-    });
-  });
-
-  // Ensure we don't try to create duplicate menu item ids when the background context reloads.
-  await removeAllContextMenus();
-
-  if (pageSwitchEnabled) {
-    await createContextMenu({
+const rebuildMenus = async () => {
+  await chrome.contextMenus.removeAll();
+  if (await isEnabled('pageSwitch')) {
+    chrome.contextMenus.create({
       id: 'pageSwitch',
       title: chrome.i18n.getMessage('pageSwitchButton'),
       contexts: ['page']
     });
   }
-
-  if (simpleSwitchEnabled) {
-    await createContextMenu({
+  if (await isEnabled('simpleSwitch')) {
+    chrome.contextMenus.create({
       id: 'simpleSwitch',
       title: chrome.i18n.getMessage('simpleSwitchButton'),
       contexts: ['editable']
     });
   }
+};
 
-  chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-    if (info.menuItemId === 'pageSwitch') {
-      await chrome.scripting.executeScript({
-        target: { tabId: tab.id, allFrames: true },
-        func: () => {
-          const switchDirection = (element, dir) => {
-            let node, currentDirection, elementType;
-            if (element === undefined) {
-              element = window.document.activeElement;
-              elementType = element.nodeName.toLowerCase();
-              if (elementType === 'iframe') {
-                return;
-              }
-              if (element.isContentEditable) {
-                node = window.document.getSelection().anchorNode;
-                element = (node.nodeType === 3 ? node.parentNode : node);
-              } else if (elementType !== 'input' && elementType !== 'textarea') {
-                return;
-              }
-            }
-            if (dir === undefined) {
-              currentDirection = window.getComputedStyle(element, null).getPropertyValue("direction");
-              element.removeAttribute('dir');
-              if (currentDirection === 'rtl') {
-                dir = 'ltr';
-              } else {
-                dir = 'rtl';
-              }
-            }
-            element.style.setProperty('direction', dir, 'important');
-          };
-          switchDirection(document.body);
-        }
-      });
-    } else if (info.menuItemId === 'simpleSwitch') {
-      await chrome.scripting.executeScript({
-        target: { tabId: tab.id, allFrames: true },
-        func: () => {
-          const switchDirection = (element, dir) => {
-            let node, currentDirection, elementType;
-            if (element === undefined) {
-              element = window.document.activeElement;
-              elementType = element.nodeName.toLowerCase();
-              if (elementType === 'iframe') {
-                return;
-              }
-              if (element.isContentEditable) {
-                node = window.document.getSelection().anchorNode;
-                element = (node.nodeType === 3 ? node.parentNode : node);
-              } else if (elementType !== 'input' && elementType !== 'textarea') {
-                return;
-              }
-            }
-            if (dir === undefined) {
-              currentDirection = window.getComputedStyle(element, null).getPropertyValue("direction");
-              element.removeAttribute('dir');
-              if (currentDirection === 'rtl') {
-                dir = 'ltr';
-              } else {
-                dir = 'rtl';
-              }
-            }
-            element.style.setProperty('direction', dir, 'important');
-          };
-          switchDirection();
-        }
-      });
-    }
-  });
+// --- listeners: must be registered synchronously on every worker start ---
 
-  if (ctrlShiftXSwitchEnabled) {
-    chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
-      if (changeInfo.status === 'complete') {
-        await chrome.scripting.executeScript({
-          target: { tabId: tabId, allFrames: true },
-          func: () => {
-            const switchDirection = (element, dir) => {
-              let node, currentDirection, elementType;
-              if (element === undefined) {
-                element = window.document.activeElement;
-                elementType = element.nodeName.toLowerCase();
-                if (elementType === 'iframe') {
-                  return;
-                }
-                if (element.isContentEditable) {
-                  node = window.document.getSelection().anchorNode;
-                  element = (node.nodeType === 3 ? node.parentNode : node);
-                } else if (elementType !== 'input' && elementType !== 'textarea') {
-                  return;
-                }
-              }
-              if (dir === undefined) {
-                currentDirection = window.getComputedStyle(element, null).getPropertyValue("direction");
-                element.removeAttribute('dir');
-                if (currentDirection === 'rtl') {
-                  dir = 'ltr';
-                } else {
-                  dir = 'rtl';
-                }
-              }
-              element.style.setProperty('direction', dir, 'important');
-            };
-            window.addEventListener('keyup', (event) => {
-              const modifier = event.ctrlKey || event.metaKey;
-              if (modifier && event.shiftKey && event.keyCode === 88) {
-                switchDirection();
-              }
-            }, false);
-          }
-        });
-      }
+chrome.runtime.onInstalled.addListener(async () => {
+  if (!(await isEnabled('isInitialized'))) {
+    await chrome.storage.local.set({
+      isInitialized: 'true',
+      simpleSwitch: 'true',
+      pageSwitch: 'false',
+      ctrlShiftXSwitch: 'false'
     });
   }
-})();
+  await buildMenus();
+});
+
+chrome.runtime.onStartup.addListener(buildMenus);
+
+chrome.storage.onChanged.addListener((changes) => {
+  if (changes.pageSwitch || changes.simpleSwitch) {
+    buildMenus();
+  }
+});
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  inject(tab.id, info.menuItemId === 'pageSwitch');
+});
+
+chrome.commands.onCommand.addListener(async (command, tab) => {
+  if (command === 'switchDirection' && await isEnabled('ctrlShiftXSwitch')) {
+    inject(tab.id, false);
+  }
+});
