@@ -31,14 +31,6 @@ const inject = (tabId, wholePage) => chrome.scripting.executeScript({
   args: [wholePage]
 });
 
-// Serialized: onInstalled and storage.onChanged can both trigger a rebuild, and
-// an interleaved create() after removeAll() throws "duplicate id".
-let menuQueue = Promise.resolve();
-const buildMenus = () => {
-  menuQueue = menuQueue.then(rebuildMenus, rebuildMenus);
-  return menuQueue;
-};
-
 const rebuildMenus = async () => {
   await chrome.contextMenus.removeAll();
   if (await isEnabled('pageSwitch')) {
@@ -55,6 +47,14 @@ const rebuildMenus = async () => {
       contexts: ['editable']
     });
   }
+};
+
+// Serialized: onInstalled and storage.onChanged can both trigger a rebuild, and
+// an interleaved create() after removeAll() throws "duplicate id".
+let menuQueue = Promise.resolve();
+const buildMenus = () => {
+  menuQueue = menuQueue.then(rebuildMenus, rebuildMenus);
+  return menuQueue;
 };
 
 // --- listeners: must be registered synchronously on every worker start ---
